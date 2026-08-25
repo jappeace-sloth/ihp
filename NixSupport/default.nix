@@ -20,6 +20,7 @@
 , appSchemaSql ? null       # Path to Application/Schema.sql (required when buildWithPostgres = true)
 , ihpSchemaSql ? null       # Path to IHPSchema.sql (required when buildWithPostgres = true)
 , migrationCheck ? null     # Optional derivation that validates Application/Migration before building the app
+, extraGhcOptions ? []      # Extra GHC options (e.g. [ "-Wall" ]) applied to the models package, the application library and all executables
 }:
 
 let
@@ -160,9 +161,17 @@ CABAL_EOF
         disallowedReferences = [ ihp ]; # Prevent including the large full IHP source code
     };
 
+    # Injects user-supplied GHC options into a cabal-built package.
+    withExtraGhcOptions = pkg:
+        if extraGhcOptions == []
+        then pkg
+        else pkgs.haskell.lib.overrideCabal pkg (old: {
+            configureFlags = (old.configureFlags or []) ++ map (opt: "--ghc-option=${opt}") extraGhcOptions;
+        });
+
     # Inline mkDerivation instead of callCabal2nix to avoid IFD (Import From Derivation).
     # The dependencies here must match the .cabal template generated in modelsPackageSrc above.
-    modelsPackage = pkgs.haskell.lib.disableLibraryProfiling (pkgs.haskell.lib.dontHaddock (
+    modelsPackage = withExtraGhcOptions (pkgs.haskell.lib.disableLibraryProfiling (pkgs.haskell.lib.dontHaddock (
         ghc.callPackage ({ mkDerivation, base, ihp, basic-prelude, text, bytestring, time, uuid, aeson, postgresql-simple, deepseq, data-default, scientific, string-conversions, hasql, hasql-dynamic-statements, hasql-implicits, hasql-mapping, hasql-postgresql-types, hasql-pool, unordered-containers, postgresql-types }: mkDerivation {
             pname = "${appName}-models";
             version = "0.1.0";
@@ -192,7 +201,7 @@ CABAL_EOF
             ];
             license = pkgs.lib.licenses.free;
         }) {}
-    ));
+    )));
 
     allHaskellPackages =
         (if withHoogle
@@ -412,7 +421,7 @@ CABAL_EOF
         '';
     });
 
-    appLibPackageBase = pkgs.haskell.lib.disableLibraryProfiling (pkgs.haskell.lib.dontHaddock (
+    appLibPackageBase = withExtraGhcOptions (pkgs.haskell.lib.disableLibraryProfiling (pkgs.haskell.lib.dontHaddock (
         ghc.callPackage ({ mkDerivation, base }: mkDerivation {
             pname = "${appName}-lib";
             version = "0.1.0";
@@ -420,7 +429,7 @@ CABAL_EOF
             libraryHaskellDepends = [ base modelsPackage ] ++ builtins.filter (p: p != null) (haskellDeps ghc);
             license = pkgs.lib.licenses.free;
         }) {}
-    ));
+    )));
 
     appLibPackage =
         if buildWithPostgres
@@ -456,6 +465,7 @@ CABAL_EOF
                     ${pkgs.lib.optionalString (mainIs != null) "-main-is '${mainIs}'"} \
                     $(make print-ghc-options) \
                     ${if optimized then prodGhcOptions else ""} \
+                    ${pkgs.lib.escapeShellArgs extraGhcOptions} \
                     ${mainPath} -o build/bin/${executableName} \
                     -odir build/obj -hidir build/obj
 
