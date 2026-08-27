@@ -216,7 +216,13 @@ CABAL_EOF
     commonBuildInputs = [ allHaskellPackages ];
     commonNativeBuildInputs = [ pkgs.gnumake ];
 
-    prodGhcOptions = "-funbox-strict-fields -fconstraint-solver-iterations=100 -fdicts-strict -with-rtsopts=\"${rtsFlags}\"";
+    # -with-rtsopts is only emitted when rtsFlags is non-empty: the shell
+    # collapses -with-rtsopts="" to -with-rtsopts=, and GHC then consumes
+    # the next argument (the Main.hs input file) as the flag's value,
+    # failing the optimized build with "no input files".
+    prodGhcOptions =
+        "-funbox-strict-fields -fconstraint-solver-iterations=100 -fdicts-strict"
+        + pkgs.lib.optionalString (rtsFlags != "") " -with-rtsopts=\"${rtsFlags}\"";
 
     scriptDir = projectPath + "/Application/Script";
 
